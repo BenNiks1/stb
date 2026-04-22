@@ -138,6 +138,201 @@ Open `~/screenshots` in Dolphin, select all with `Ctrl+A`, delete with `Delete`.
 
 ---
 
+## Installation on macOS
+
+### 1. System dependencies
+
+Install [Homebrew](https://brew.sh) if you don't have it:
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+Then install Python:
+
+```bash
+brew install python
+```
+
+`scrot` is Linux-only. `/watch_start` **does not work on macOS** — use `/process_images` with manual screenshots instead (see hotkeys below).
+
+### 2. Clone and set up a virtual environment
+
+```bash
+git clone <repo-url> stb
+cd stb
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 3. Create the screenshots folder
+
+```bash
+mkdir -p ~/screenshots
+```
+
+### 4. Configure secrets
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env`:
+
+```
+TOKEN=<your Telegram bot token>
+AUTHMSG=<a secret passphrase users must send to authenticate>
+OPENAI_API_KEY=<your OpenAI API key>
+OPENAI_VISION_MODEL=gpt-4o
+```
+
+### 5. Run
+
+```bash
+source .venv/bin/activate
+python app.py
+```
+
+---
+
+## macOS screenshot hotkeys
+
+### Redirect all screenshots to `~/screenshots/`
+
+Run this once — macOS will save every screenshot there by default:
+
+```bash
+defaults write com.apple.screencapture location ~/screenshots
+killall SystemUIServer
+```
+
+Now the built-in hotkeys save directly to `~/screenshots/`:
+
+| Hotkey | What it captures |
+|--------|-----------------|
+| `Cmd+Shift+3` | Full screen |
+| `Cmd+Shift+4` | Region you drag |
+| `Cmd+Shift+4` then `Space` then click | Active window |
+
+After taking a screenshot, go to Telegram and send `/process_images`.
+
+To revert to the default Desktop location later:
+
+```bash
+defaults write com.apple.screencapture location ~/Desktop
+killall SystemUIServer
+```
+
+### Custom hotkey via Automator (alternative)
+
+If you want a dedicated key that saves to `~/screenshots/` without changing the system default:
+
+1. Open **Automator** → **New Document** → choose **Quick Action**
+2. Set **Workflow receives** to `no input` in `any application`
+3. Add a **Run Shell Script** action with:
+
+```bash
+screencapture -x ~/screenshots/$(date +%Y-%m-%d_%H-%M-%S).png
+```
+
+4. Save it as `Screenshot to STB`
+5. Open **System Settings → Keyboard → Keyboard Shortcuts → Services**
+6. Find `Screenshot to STB` under **General** and assign a shortcut, e.g. `Ctrl+Opt+Cmd+7`
+
+For region selection (interactive):
+
+```bash
+screencapture -x -s ~/screenshots/$(date +%Y-%m-%d_%H-%M-%S).png
+```
+
+(`-x` suppresses the shutter sound, `-s` lets you drag a selection)
+
+### Clearing old screenshots
+
+**Terminal:**
+
+```bash
+rm -f ~/screenshots/*.png ~/screenshots/*.jpg ~/screenshots/*.jpeg && echo "cleared"
+```
+
+**Automator shortcut (one-key clear):**
+
+1. Create another Quick Action in Automator with a **Run Shell Script** action:
+
+```bash
+rm -f ~/screenshots/*.png ~/screenshots/*.jpg ~/screenshots/*.jpeg
+osascript -e 'display notification "Screenshots cleared" with title "STB"'
+```
+
+2. Save as `Clear STB Screenshots` and assign a shortcut in **System Settings → Keyboard → Keyboard Shortcuts → Services**
+
+**Finder:**
+
+Open `~/screenshots` with `Cmd+Shift+G` in Finder, select all with `Cmd+A`, delete with `Cmd+Delete`.
+
+---
+
+## Running as a background service on macOS (launchd)
+
+Create a wrapper script at `/path/to/stb/run.sh`:
+
+```bash
+#!/bin/bash
+set -a
+source /path/to/stb/.env
+set +a
+exec /path/to/stb/.venv/bin/python /path/to/stb/app.py
+```
+
+```bash
+chmod +x /path/to/stb/run.sh
+```
+
+Create `~/Library/LaunchAgents/com.user.stb.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.stb</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/path/to/stb/run.sh</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/path/to/stb</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/stb.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/stb.log</string>
+</dict>
+</plist>
+```
+
+Replace `/path/to/stb` with your actual path, then load it:
+
+```bash
+launchctl load ~/Library/LaunchAgents/com.user.stb.plist
+```
+
+Useful commands:
+
+```bash
+launchctl unload ~/Library/LaunchAgents/com.user.stb.plist   # stop and disable
+launchctl load   ~/Library/LaunchAgents/com.user.stb.plist   # start and enable
+tail -f /tmp/stb.log                                          # live logs
+```
+
+---
+
 ## Running as a background service (systemd)
 
 To keep the bot running after you close the terminal:
