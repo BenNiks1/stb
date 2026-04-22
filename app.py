@@ -20,6 +20,12 @@ from config import OPENAI_VISION_MODEL
 
 app = Flask(__name__)
 
+
+@app.route('/health')
+def health():
+    return 'ok'
+
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -103,8 +109,11 @@ class ImageProcessingBot(Bot):
             return {}
 
     def save_chats(self):
-        with open("chats", "w") as file:
-            file.write(json.dumps(self.chats))
+        try:
+            with open("chats", "w") as file:
+                file.write(json.dumps(self.chats))
+        except OSError as e:
+            log.warning("Failed to save chats: %s", e)
 
     def text_recv(self, txt, chatid):
         cmd = telegram_command(txt)
@@ -295,10 +304,14 @@ def encode_image(image_path):
 
 
 def get_images_from_directory(directory_path):
-    directory_path = os.path.expanduser(directory_path)  # Расширение пути для ~
+    directory_path = os.path.expanduser(directory_path)
+    try:
+        files = os.listdir(directory_path)
+    except OSError:
+        return []
     return [
         os.path.join(directory_path, file)
-        for file in os.listdir(directory_path)
+        for file in files
         if file.endswith((".png", ".jpg", ".jpeg"))
     ]
 
@@ -347,6 +360,23 @@ Format and length (critical):
 - The **entire reply must fit in a single chat message** (Telegram hard limit ~4096 characters). Prioritize brevity: shorter SQL, fewer steps, drop optional commentary if space runs out."""
 
 
+_OPENAI_RETRY_DELAYS = (3, 10)
+
+
+def _openai_create_with_retry(client, **kwargs):
+    last_exc = None
+    for attempt, delay in enumerate((0, *_OPENAI_RETRY_DELAYS)):
+        if delay:
+            log.warning("OpenAI retry in %ds (attempt %d)…", delay, attempt + 1)
+            time.sleep(delay)
+        try:
+            return client.chat.completions.create(**kwargs)
+        except Exception as e:
+            last_exc = e
+            log.warning("OpenAI attempt %d failed: %s", attempt + 1, e)
+    raise last_exc
+
+
 def analyze_image_paths(client, image_paths):
     if not image_paths:
         return "Нет файлов изображений для анализа."
@@ -367,7 +397,8 @@ def analyze_image_paths(client, image_paths):
         )
 
     log.info("Calling OpenAI model=%s images=%s", OPENAI_VISION_MODEL, len(image_paths))
-    response = client.chat.completions.create(
+    response = _openai_create_with_retry(
+        client,
         model=OPENAI_VISION_MODEL,
         messages=[{"role": "user", "content": content}],
         max_tokens=4096,
