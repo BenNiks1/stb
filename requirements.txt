@@ -1,0 +1,7 @@
+Flask
+requests
+ipdb
+openai
+python-dotenv
+python-decouple==3.6
+Pillow>=10.0.0
